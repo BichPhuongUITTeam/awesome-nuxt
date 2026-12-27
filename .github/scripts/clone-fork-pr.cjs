@@ -789,7 +789,9 @@ module.exports = {
 
 if (require.main === module) {
   try {
-    process.exitCode = main({ stage: process.argv[2], workdir: fs.mkdtempSync(path.join(os.tmpdir(), 'fork-pr-clone-')) });
+    const stage = process.argv[2];
+    const workdir = stage ? process.cwd() : fs.mkdtempSync(path.join(os.tmpdir(), 'fork-pr-clone-'));
+    process.exitCode = main({ stage, workdir });
   } catch (error) {
     process.stderr.write(`::error title=clone-fork-pr::${error.message}\n`);
     process.exitCode = 1;

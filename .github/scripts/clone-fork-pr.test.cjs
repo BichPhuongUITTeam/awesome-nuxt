@@ -399,11 +399,13 @@ test('stage setup dispatch publishes context without running downstream stages',
   const output = path.join(dir, 'outputs.txt');
   fs.writeFileSync(output, '');
   const env = { ...baseEnv(dir, payload), GITHUB_OUTPUT: output };
-  const api = { api() { throw new Error('setup must not call the API'); }, apiOrNull() { throw new Error('setup must not call the API'); } };
 
-  const result = executor.main({ env, api, workdir: dir, stage: 'setup' });
+  execFileSync(process.execPath, [path.join(__dirname, 'clone-fork-pr.cjs'), 'setup'], {
+    cwd: dir,
+    env,
+    encoding: 'utf8',
+  });
 
-  assert.equal(result, 0);
   const context = JSON.parse(fs.readFileSync(path.join(dir, 'context.json'), 'utf8'));
   assert.equal(context.mode, 'sync');
   assert.equal(context.pr.state, 'open');

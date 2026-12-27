@@ -89,6 +89,8 @@ function buildContext({ mode, origin, pr, cloneBranch, run = null, event = null 
           baseRepoId: pr.baseRepoId ?? null,
           headRepoId: pr.headRepoId ?? null,
           authorLogin: pr.authorLogin ?? null,
+          ...(pr.state !== undefined ? { state: pr.state } : {}),
+          ...(pr.merged !== undefined ? { merged: pr.merged } : {}),
         }
       : null,
     cloneBranch,
@@ -131,6 +133,12 @@ function validateContext(context) {
       if (pr[field] !== null && typeof pr[field] !== 'string' && typeof pr[field] !== 'number') {
         throw new Error(`run-context: pr.${field} must be a string, number, or null`);
       }
+    }
+    if (pr.state !== undefined && typeof pr.state !== 'string') {
+      throw new Error('run-context: pr.state must be a string');
+    }
+    if (pr.merged !== undefined && typeof pr.merged !== 'boolean') {
+      throw new Error('run-context: pr.merged must be a boolean');
     }
   }
   assertNoSecrets(context);

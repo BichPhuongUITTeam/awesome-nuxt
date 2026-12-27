@@ -220,8 +220,8 @@ function handle(result) {
  * @param {object} data
  * @returns {void}
  */
-function publishStageOutputs(data) {
-  const outputFile = process.env.GITHUB_OUTPUT;
+function publishStageOutputs(data, env = process.env) {
+  const outputFile = env.GITHUB_OUTPUT;
   if (!outputFile) return;
   const lines = Object.entries(data)
     .filter(([, value]) => value !== undefined && value !== null)
@@ -428,6 +428,8 @@ function runSetup({ env = process.env, api, workdir = process.cwd() } = {}) {
           baseRepoId: pr.baseRepoId,
           headRepoId: pr.headRepoId,
           authorLogin: pr.authorLogin,
+          state: pr.state,
+          merged: pr.merged,
         }
       : null,
     cloneBranch,
@@ -664,7 +666,38 @@ function runClosePr({ env = process.env, api: injectedApi, event } = {}) {
  * @param {{env?: NodeJS.ProcessEnv, api?: object, workdir?: string}} [options]
  * @returns {number} process exit code
  */
-function main({ env = process.env, api: injectedApi, workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'fork-pr-clone-')) } = {}) {
+function runStage({ stage, env = process.env, api: injectedApi, workdir = process.cwd() } = {}) {
+  const repo = env.GITHUB_REPOSITORY;
+  const api = injectedApi || createApi({ repo });
+  if (stage === 'setup') return handle(runSetup({ env, api, workdir }));
+  if (stage === 'close_pr') {
+    const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+    return handle(runClosePr({ env, api, event }));
+  }
+
+  const context = contextModule.readContext({ workdir });
+  const pr = context.pr ? { ...context.pr } : null;
+  if (stage === 'check_approval') {
+    const result = runCheckApproval({ env, api, workdir, context, pr });
+    if (result.ok) publishStageOutputs({ approved: String(result.approved), reason: result.reason || '' }, env);
+    return handle(result);
+  }
+  if (stage === 'check_sync_status') {
+    const result = runCheckSyncStatus({ env, api, workdir, context, pr });
+    if (result.ok) publishStageOutputs({ status: result.data.status, count: String(result.data.count) }, env);
+    return handle(result);
+  }
+  if (stage === 'sync_branch') {
+    const result = runSyncBranch({ env, api, workdir, context, pr, syncStatus: env.SYNC_STATUS });
+    if (result.ok) publishStageOutputs({ status: env.SYNC_STATUS, clone_branch: result.data.cloneBranch, head_sha: result.data.headSha }, env);
+    return handle(result);
+  }
+  if (stage === 'create_clone_pr') return handle(runCreateClonePr({ env, api, workdir, context, pr }));
+  throw new Error(`clone-fork-pr: unknown stage ${JSON.stringify(stage)}`);
+}
+
+function main({ env = process.env, api: injectedApi, workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'fork-pr-clone-')), stage } = {}) {
+  if (stage) return runStage({ stage, env, api: injectedApi, workdir });
   const repo = env.GITHUB_REPOSITORY;
   const api = injectedApi || createApi({ repo });
 
@@ -691,7 +724,7 @@ function main({ env = process.env, api: injectedApi, workdir = fs.mkdtempSync(pa
   // Stage 2: check_approval — re-reads approvals and credentials from the API
   const approval = runCheckApproval({ env, api, workdir, context, pr: targetPr });
   if (!approval.ok) return handle(approval);
-  publishStageOutputs({ approved: String(approval.approved), reason: approval.reason || '' });
+  publishStageOutputs({ approved: String(approval.approved), reason: approval.reason || '' }, env);
   if (!approval.approved) {
     const cloneExists = Boolean(existingClonePr(api, repo, policy.cloneBranchName(targetPr.number)));
     if (cloneExists && mode === 'sync') {
@@ -703,12 +736,12 @@ function main({ env = process.env, api: injectedApi, workdir = fs.mkdtempSync(pa
   // Stage 3: check_sync_status — synced / behind / conflict before branch work
   const sync = runCheckSyncStatus({ env, api, workdir, context, pr: targetPr });
   if (!sync.ok) return handle(sync);
-  publishStageOutputs({ status: sync.data.status, count: String(sync.data.count) });
+  publishStageOutputs({ status: sync.data.status, count: String(sync.data.count) }, env);
 
   // Stage 4: sync_branch — gated by the workflow `if`; defends itself too
   const branch = runSyncBranch({ env, api, workdir, context, pr: targetPr, syncStatus: sync.data.status });
   if (!branch.ok) return handle(branch);
-  publishStageOutputs({ status: sync.data.status, clone_branch: branch.data.cloneBranch, head_sha: branch.data.headSha });
+  publishStageOutputs({ status: sync.data.status, clone_branch: branch.data.cloneBranch, head_sha: branch.data.headSha }, env);
 
   // Stage 5: create_clone_pr
   return handle(runCreateClonePr({ env, api, workdir, context, pr: targetPr }));
@@ -728,6 +761,7 @@ module.exports = {
   isLabelTrigger,
   log,
   main,
+  runStage,
   normalizePr,
   normalizeReviews,
   originUrl,
@@ -747,7 +781,7 @@ module.exports = {
 
 if (require.main === module) {
   try {
-    process.exitCode = main({ workdir: fs.mkdtempSync(path.join(os.tmpdir(), 'fork-pr-clone-')) });
+    process.exitCode = main({ stage: process.argv[2], workdir: fs.mkdtempSync(path.join(os.tmpdir(), 'fork-pr-clone-')) });
   } catch (error) {
     process.stderr.write(`::error title=clone-fork-pr::${error.message}\n`);
     process.exitCode = 1;

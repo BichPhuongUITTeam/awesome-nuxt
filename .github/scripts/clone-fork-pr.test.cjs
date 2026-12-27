@@ -365,6 +365,34 @@ test('label mode still requires qualifying approval', () => {
   assert.deepEqual(api.calls.filter((c) => c.pathname === 'pulls' && c.options.method === 'POST'), []);
 });
 
+test('stage setup dispatch publishes context without running downstream stages', () => {
+  const dir = tempDir('stage-setup-dispatch');
+  const payload = {
+    action: 'synchronize',
+    pull_request: {
+      number: 7,
+      state: 'open',
+      merged: false,
+      head: { ref: 'feature/x', sha: 'gggg7777', repo: { id: 200 } },
+      base: { ref: 'develop', repo: { id: 100 } },
+      user: { login: 'contributor' },
+    },
+  };
+  const output = path.join(dir, 'outputs.txt');
+  fs.writeFileSync(output, '');
+  const env = { ...baseEnv(dir, payload), GITHUB_OUTPUT: output };
+  const api = { api() { throw new Error('setup must not call the API'); }, apiOrNull() { throw new Error('setup must not call the API'); } };
+
+  const result = executor.main({ env, api, workdir: dir, stage: 'setup' });
+
+  assert.equal(result, 0);
+  const context = JSON.parse(fs.readFileSync(path.join(dir, 'context.json'), 'utf8'));
+  assert.equal(context.mode, 'sync');
+  assert.equal(context.pr.state, 'open');
+  assert.equal(context.pr.merged, false);
+  assert.match(fs.readFileSync(output, 'utf8'), /mode=sync/);
+});
+
 test('runSetup writes the versioned run context and publishes scalar outputs', () => {
   const dir = tempDir('setup');
   const payload = {

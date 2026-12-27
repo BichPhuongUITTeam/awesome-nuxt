@@ -73,6 +73,24 @@ test('conflictShasFromOutput extracts the commits git could not apply', () => {
   ]);
 });
 
+test('refreshCloneBranch works without a global git identity', () => {
+  const { root, origin, number, baseRef } = setupRepos();
+  const workdir = path.join(root, 'work');
+  const originalGlobal = process.env.GIT_CONFIG_GLOBAL;
+  const originalNoSystem = process.env.GIT_CONFIG_NOSYSTEM;
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  try {
+    const result = executor.refreshCloneBranch({ workdir, origin, baseRef, number, cloneBranch: `owner-pr-${number}` });
+    assert.equal(result.ok, true);
+  } finally {
+    if (originalGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = originalGlobal;
+    if (originalNoSystem === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+    else process.env.GIT_CONFIG_NOSYSTEM = originalNoSystem;
+  }
+});
+
 test('refreshCloneBranch creates the clone branch from the pull request head', () => {
   const { root, origin, fork, number, baseRef } = setupRepos();
   const workdir = path.join(root, 'work');

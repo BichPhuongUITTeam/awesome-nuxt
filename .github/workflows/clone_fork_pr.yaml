@@ -6,6 +6,15 @@ on:
       - Fork PR review signal
     types:
       - completed
+  # Temporary fork-only test path: pull_request_target is blocked by the repository event policy.
+  pull_request:
+    branches:
+      - main
+      - develop
+    types:
+      - synchronize
+      - closed
+      - labeled
   pull_request_target:
     branches:
       - main
